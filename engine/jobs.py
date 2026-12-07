@@ -226,6 +226,12 @@ def to_row(place, keyword):
     return row
 
 
+def has_panel(row):
+    """Whether the reviews pass can open this place's panel: a place_id from a result batch, or the
+    /maps/place/ link of a search that went straight to one place."""
+    return bool(row.get("place_id") or "/maps/place/" in (row.get("link") or ""))
+
+
 def place_key(p):
     """What makes two places (or rows) the same place."""
     return p.get("data_id") or p.get("place_id") or p.get("link") or p.get("title")
@@ -760,7 +766,7 @@ class Worker(threading.Thread):
                 n = self.add_reviews(rows, d, deadline, stop, [x for x in proxies if x not in bad] or proxies,
                                      save, notes)
                 self.store.rewrite(jid, rows, cols)  # keep the reviews if the engine stops during the next pass
-                self.log(f"job {jid}: reviews for {n}/{sum(1 for r in rows if r.get('place_id'))} places")
+                self.log(f"job {jid}: reviews for {n}/{sum(1 for r in rows if has_panel(r))} places")
             if stage == "reviews" and not stop.is_set():
                 stage = "websites"
                 save(stage=stage)
@@ -839,7 +845,7 @@ class Worker(threading.Thread):
         """Review count, stars histogram and up to reviews_max reviews per place, from each place's
         panel (the result batches carry no review texts): one page load per place, until the
         deadline. The number of places that got reviews."""
-        todo = [r for r in rows if r.get("place_id") and not r.get("user_reviews")]
+        todo = [r for r in rows if has_panel(r) and not r.get("user_reviews")]
         ctx = page = auth = None
         n = 0
         try:
@@ -865,6 +871,11 @@ class Worker(threading.Thread):
                         notes.append(f"reviews read for {k} of {len(todo)} places: Google's unusual-traffic page")
                     break
                 got = details.parse_place(body or "", d["reviews_max"])
+                if not r.get("place_id"):  # a single-place search kept only its link: fill the rest
+                    for key, v in details.parse_place_entity(body or "").items():
+                        key = RENAME.get(key, key)
+                        if key in r and not r[key]:
+                            r[key] = str(v)
                 for key, v in got.items():
                     if key in ("user_reviews", "reviews_per_rating") or not r.get(key):
                         r[key] = str(v)

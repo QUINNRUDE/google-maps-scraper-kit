@@ -27,6 +27,7 @@ _PLACE_ID = re.compile(r"!19s(ChIJ[\w-]+)")
 
 # JavaScript run in the page. The feed is the scrollable results column.
 JS_FEED = "!!document.querySelector('div[role=\"feed\"]')"
+JS_FEED_OR_PLACE = JS_FEED + " || location.pathname.includes('/maps/place/')"
 JS_LINKS = """(() => {
   const out = [];
   for (const a of document.querySelectorAll('div[role="feed"] a[href*="/maps/place/"]'))
@@ -171,7 +172,10 @@ def collect(page, url, depth=1, max_seconds=180, log=print, stop=lambda: False, 
         if "consent.google" in page.url():
             page.eval(JS_CONSENT)
             page.wait_for("!location.href.includes('consent.google')", timeout=15)
-        if not page.wait_for(JS_FEED, timeout=15):
+        # A search for one business goes straight to its place page, which never shows a feed: stop
+        # waiting as soon as either appears.
+        if (not page.wait_for(JS_FEED_OR_PLACE, timeout=15)
+                or ("/maps/place/" in (page.url() or "") and not page.eval(JS_FEED))):
             if "/maps/place/" in page.url():  # the query resolved to a single place
                 return [parse_link(page.url())], "single", {"batches": 0, "dom_links": 1}
             return [], "no-feed", {"batches": 0, "dom_links": 0}

@@ -1120,6 +1120,47 @@ class BatchDetails(Fakes):
         self.assertEqual(details.parse_place(body)["credit_cards_accepted"], "Visa, Amex")
 
 
+    def test_a_single_place_search_gets_its_reviews_and_details(self):
+        link = "https://www.google.com/maps/place/Cafe+A/@30.1,-97.7,17z/data=!4m6!3m5!1s0x1:0x2"
+        RESULTS["cafes in Austin"] = ([{"link": link, "title": "Cafe A", "latitude": "30.1", "longitude": "-97.7"}],
+                                      "single")
+        self.worker.headless = False
+        saved = (maps.place_panel, details.parse_place, details.parse_place_entity)
+        opened = []
+        maps.place_panel = lambda page, url: opened.append(url) or "body"
+        details.parse_place = lambda body, limit=5: {"user_reviews": "[]", "review_count": 12}
+        details.parse_place_entity = lambda body: {"title": "Other", "review_rating": 4.6, "address": "1 Main St",
+                                                   "place_id": "ChIJy", "description": "Cozy"}
+        try:
+            jid, _ = self.run_one(reviews_max=1)
+        finally:
+            maps.place_panel, details.parse_place, details.parse_place_entity = saved
+        r = self.rows(jid)[0]
+        self.assertTrue(opened and opened[0].startswith(link))
+        self.assertEqual((r["title"], r["review_rating"], r["review_count"], r["address"], r["place_id"],
+                          r["descriptions"], r["user_reviews"]),
+                         ("Cafe A", "4.6", "12", "1 Main St", "ChIJy", "Cozy", "[]"))  # the name stays as found
+
+    def test_a_batch_row_does_not_take_the_panels_other_fields(self):
+        RESULTS["cafes in Austin"] = ([place(1)], "end-of-list")
+        self.worker.headless = False
+        saved = (maps.place_panel, details.parse_place, details.parse_place_entity)
+        maps.place_panel = lambda page, url: "body"
+        details.parse_place = lambda body, limit=5: {"user_reviews": "[]"}
+        details.parse_place_entity = lambda body: self.fail("a batch row has its fields already")
+        try:
+            self.run_one(reviews_max=1)
+        finally:
+            maps.place_panel, details.parse_place, details.parse_place_entity = saved
+
+    def test_parse_place_entity(self):
+        body = ")]}'\n" + json.dumps([None] * 6 + [entity()])
+        out = details.parse_place_entity(body)
+        self.assertEqual((out["review_count"], out["review_rating"]), (349, 4.7))
+        self.assertEqual(details.parse_place_entity("not json"), {})
+        self.assertEqual(details.parse_place_entity(json.dumps([None] * 7)), {})
+
+
 class FullView(unittest.TestCase):
     """details.py fields that only Google's full view carries (a Chrome window), from made-up data."""
 

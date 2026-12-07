@@ -273,6 +273,18 @@ def parse_place(body, limit=5):
     return out
 
 
+def parse_place_entity(body):
+    """Every details.FIELDS value in one `/maps/preview/place` response: for a search that went
+    straight to one place, whose row holds only its link, name and coordinates."""
+    if body.startswith(")]}'"):
+        body = body.split("\n", 1)[-1]
+    try:
+        entity = dig(json.loads(body), (6,))
+    except ValueError:
+        return {}
+    return parse_entity(entity) if isinstance(entity, list) else {}
+
+
 def parse_batch(body):
     """The places in one `/search?tbm=map` response body (with or without the `)]}'` prefix)."""
     if body.startswith(")]}'"):

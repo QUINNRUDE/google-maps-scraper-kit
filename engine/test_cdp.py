@@ -387,6 +387,24 @@ class Collect(unittest.TestCase):
     def tearDown(self):
         maps.SETTLE, maps.SLOW_BATCH = self.saved
 
+    def test_single_place_page_returns_at_once(self):
+        # A search for one business name lands on its place page, which has no feed to wait for.
+        class PlacePage(FakeMapsPage):
+            def url(self):
+                return "https://www.google.com/maps/place/Cafe+A/@30.1,-97.7,17z/data=!3m1!1s0x1:0x2"
+
+            def wait_for(self, expr, timeout=15):
+                self.waited = expr
+                return True
+
+            def eval(self, expr):
+                return False if expr == maps.JS_FEED else 1
+        page = PlacePage({})
+        places, reason, stats = maps.collect(page, "u", depth=3, log=lambda m: None)
+        self.assertEqual(reason, "single")
+        self.assertEqual(places[0]["title"], "Cafe A")
+        self.assertEqual(page.waited, maps.JS_FEED_OR_PLACE)
+
     def test_silent_end_is_end_of_list_and_quick(self):
         # Google often stops without drawing its end line: the page then asks for nothing on a scroll.
         page = ScrollingPage(batch("A", "B"), [])
